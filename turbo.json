@@ -13,9 +13,13 @@
     "check-types": {
       "dependsOn": ["^check-types"]
     },
+    "//#start-supabase": {
+      "cache": false
+    },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": ["//#start-supabase", "^dev"]
     }
   }
 }

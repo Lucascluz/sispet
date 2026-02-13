@@ -1,0 +1,263 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  userId     String
+  tokenHash  String   @unique
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+  revoked    Boolean  @default(false)
+  replacedBy String?
+  user       User     @relation(fields: [userId], references: [id])
+}
+
+enum UserRole {
+  ADMIN
+  OWNER
+  VET
+}
+
+model User {
+  id                String   @id @default(uuid())
+  email             String   @unique
+  hashedPassword    String
+  role              UserRole @default(VET)
+  firstName         String
+  lastName          String
+  profilePictureUrl String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  vetProfile    VetProfile?
+  owner         OwnerProfile?
+  refreshTokens RefreshToken[]
+}
+
+model VetProfile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  firstName String?
+  lastName  String?
+  phone     String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id])
+  consultations   Consultation[]
+  clinicalRecords ClinicalRecord[]
+  prescriptions   Prescription[]
+  examRequests    ExamRequest[]
+  examResults     ExamResult[]
+
+  // Access control - many-to-many relations
+  accessibleOwners OwnerProfile[] @relation("VetOwnerAccess")
+  accessiblePets   Pet[]          @relation("VetPetAccess")
+  createdOwners    OwnerProfile[] @relation("CreatedOwners")
+
+  attachments Attachment[]
+}
+
+model OwnerProfile {
+  id          String    @id @default(uuid())
+  userId      String?   @unique
+  firstName   String
+  lastName    String?
+  phone       String?
+  address     String?
+  claimed     Boolean   @default(false)
+  claimedAt   DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  pet            Pet?
+  claimedBy      User?        @relation(fields: [userId], references: [id])
+  createdBy      VetProfile?  @relation("CreatedOwners", fields: [createdById], references: [id])
+  vetsWithAccess VetProfile[] @relation("VetOwnerAccess")
+}
+
+enum PetSpecies {
+  DOG
+  CAT
+  BIRD
+  FISH
+  RODENT
+  REPTILE
+  OTHER
+}
+
+model Pet {
+  id       String     @id @default(uuid())
+  ownerId  String?    @unique
+  name     String
+  birthDay DateTime?
+  breed    String
+  species  PetSpecies
+
+  // 1-1
+  owner OwnerProfile? @relation(fields: [ownerId], references: [id])
+
+  // 1-N
+  consultations   Consultation[]
+  clinicalRecords ClinicalRecord[]
+  prescriptions   Prescription[]
+  examRequests    ExamRequest[]
+  examResults     ExamResult[]
+
+  // Access control - many-to-many
+  vetsWithAccess VetProfile[] @relation("VetPetAccess")
+
+  attachments Attachment[]
+}
+
+enum RecordStatus {
+  OPEN
+  CLOSED
+}
+
+model ClinicalRecord {
+  id       String       @id @default(uuid())
+  vetId    String
+  petId    String
+  title    String?
+  status   RecordStatus @default(OPEN)
+  openedAt DateTime     @default(now())
+  closedAt DateTime?
+
+  vet VetProfile @relation(fields: [vetId], references: [id])
+  pet Pet        @relation(fields: [petId], references: [id])
+
+  consultations Consultation[]
+  prescriptions Prescription[]
+  examRequests  ExamRequest[]
+  examResults   ExamResult[]
+
+  @@index([petId, openedAt])
+}
+
+model Consultation {
+  id          String   @id @default(uuid())
+  vetId       String
+  petId       String
+  reason      String
+  summary     String
+  performedAt DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  examRequests ExamRequest[]
+  performedBy  VetProfile    @relation(fields: [vetId], references: [id])
+  pet          Pet           @relation(fields: [petId], references: [id])
+
+  clinicalRecords ClinicalRecord[]
+}
+
+enum PrescriptionType {
+  MEDICATION
+  EXERCISE
+  NUTRITION
+  SUPLEMENTATION
+}
+
+model Prescription {
+  id               String           @id @default(uuid())
+  vetID            String
+  petID            String
+  clinicalRecordId String?
+  kind             PrescriptionType
+  instructions     String
+  restrictions     String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  prescribedAt     DateTime         @default(now())
+  prescribedUntil  DateTime?
+
+  prescribedBy   VetProfile      @relation(fields: [vetID], references: [id])
+  prescribedTo   Pet             @relation(fields: [petID], references: [id])
+  clinicalRecord ClinicalRecord? @relation(fields: [clinicalRecordId], references: [id])
+}
+
+enum ExamRequestStatus {
+  PENDING
+  CANCELLED
+  COMPLETED
+}
+
+model ExamRequest {
+  id               String            @id @default(uuid())
+  consultationId   String?
+  petId            String
+  vetId            String
+  clinicalRecordId String?
+  examType         String
+  status           ExamRequestStatus @default(PENDING)
+  notes            String?
+  requestedAt      DateTime          @default(now())
+
+  consultation   Consultation?   @relation(fields: [consultationId], references: [id])
+  requestedBy    VetProfile      @relation(fields: [vetId], references: [id])
+  requestedFor   Pet             @relation(fields: [petId], references: [id])
+  result         ExamResult?
+  clinicalRecord ClinicalRecord? @relation(fields: [clinicalRecordId], references: [id])
+}
+
+model ExamResult {
+  id        String  @id @default(uuid())
+  requestId String? @unique
+
+  vetId       String // Required - who archived/performed it
+  petId       String // Required - which pet
+  result      String
+  notes       String?
+  performedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  request ExamRequest? @relation(fields: [requestId], references: [id])
+  vet     VetProfile   @relation(fields: [vetId], references: [id])
+  pet     Pet          @relation(fields: [petId], references: [id])
+
+  clinicalRecords ClinicalRecord[]
+}
+
+enum AttachmentEventType {
+  CONSULTATION
+  PRESCRIPTION
+  EXAM_REQUEST
+  EXAM_RESULT
+}
+
+model Attachment {
+  id       String @id @default(uuid())
+  fileUrl  String
+  fileType String
+  fileSize Int
+
+  eventType AttachmentEventType
+  eventId   String
+
+  vetId String
+  petId String
+
+  createdAt DateTime @default(now())
+
+  vet VetProfile @relation(fields: [vetId], references: [id])
+  pet Pet        @relation(fields: [petId], references: [id])
+
+  @@index([eventType, eventId])
+  @@index([petId])
+}
